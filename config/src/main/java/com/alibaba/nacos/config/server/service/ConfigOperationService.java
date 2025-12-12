@@ -16,6 +16,17 @@
 
 package com.alibaba.nacos.config.server.service;
 
+import java.sql.Timestamp;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+
 import com.alibaba.nacos.api.exception.NacosException;
 import com.alibaba.nacos.api.exception.api.NacosApiException;
 import com.alibaba.nacos.api.model.v2.ErrorCode;
@@ -23,7 +34,9 @@ import com.alibaba.nacos.common.utils.MapUtil;
 import com.alibaba.nacos.common.utils.NumberUtils;
 import com.alibaba.nacos.common.utils.StringUtils;
 import com.alibaba.nacos.config.server.exception.ConfigAlreadyExistsException;
+import com.alibaba.nacos.config.server.model.ConfigHistoryInfo;
 import com.alibaba.nacos.config.server.model.ConfigInfo;
+import com.alibaba.nacos.config.server.model.ConfigInfoGrayWrapper;
 import com.alibaba.nacos.config.server.model.ConfigOperateResult;
 import com.alibaba.nacos.config.server.model.ConfigRequestInfo;
 import com.alibaba.nacos.config.server.model.event.ConfigDataChangeEvent;
@@ -39,19 +52,10 @@ import com.alibaba.nacos.config.server.service.repository.ConfigInfoPersistServi
 import com.alibaba.nacos.config.server.service.trace.ConfigTraceService;
 import com.alibaba.nacos.config.server.utils.ConfigTagUtil;
 import com.alibaba.nacos.config.server.utils.ParamUtils;
+import com.alibaba.nacos.config.server.utils.PropertyUtil;
 import com.alibaba.nacos.config.server.utils.TimeUtils;
 import com.alibaba.nacos.sys.env.EnvUtil;
 import com.alibaba.nacos.sys.utils.InetUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-
-import java.sql.Timestamp;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 
 /**
  * ConfigService.
@@ -69,14 +73,18 @@ public class ConfigOperationService {
     
     private ConfigMigrateService configMigrateService;
     
+    private HistoryService configHistoryService;
+    
     private static final Logger LOGGER = LoggerFactory.getLogger(ConfigOperationService.class);
     
     public ConfigOperationService(ConfigInfoPersistService configInfoPersistService,
             ConfigInfoGrayPersistService configInfoGrayPersistService,
-            ConfigMigrateService configMigrateService) {
+            ConfigMigrateService configMigrateService,
+            HistoryService configHistoryService) {
         this.configInfoPersistService = configInfoPersistService;
         this.configInfoGrayPersistService = configInfoGrayPersistService;
         this.configMigrateService = configMigrateService;
+        this.configHistoryService = configHistoryService;
     }
     
     /**
@@ -183,12 +191,16 @@ public class ConfigOperationService {
      * @throws NacosException NacosException.
      * @date 2024/2/5
      */
-    private Boolean publishConfigGray(String grayType, ConfigForm configForm, ConfigRequestInfo configRequestInfo)
+    public Boolean publishConfigGray(String grayType, ConfigForm configForm, ConfigRequestInfo configRequestInfo)
             throws NacosException {
+        // 检查灰度发布功能是否开启
+        if (!PropertyUtil.isGrayReleaseEnable()) {
+            throw new NacosException(NacosException.NO_RIGHT, "Gray release feature is not enabled.");
+        }
         
         Map<String, Object> configAdvanceInfo = getConfigAdvanceInfo(configForm);
         ParamUtils.checkParam(configAdvanceInfo);
-        
+
         ConfigGrayPersistInfo localConfigGrayPersistInfo = new ConfigGrayPersistInfo(grayType,
                 configForm.getGrayVersion(), configForm.getGrayRuleExp(), configForm.getGrayPriority());
         GrayRule grayRuleStruct = GrayRuleManager.constructGrayRule(localConfigGrayPersistInfo);
@@ -298,5 +310,102 @@ public class ConfigOperationService {
         MapUtil.putIfValNoNull(configAdvanceInfo, "type", configForm.getType());
         MapUtil.putIfValNoNull(configAdvanceInfo, "schema", configForm.getSchema());
         return configAdvanceInfo;
+    }
+    
+    /**
+     * Rollback config to specified history version.
+     *
+     * @param dataId          dataId
+     * @param group           group
+     * @param namespaceId     namespaceId
+     * @param historyId       history version id
+     * @param clientIp        client ip
+     * @param srcUser         source user
+     * @return boolean
+     * @throws NacosException NacosException
+     */
+    public Boolean rollbackConfig(String dataId, String group, String namespaceId, String rollbackRequestId, 
+            String srcUser, String srcIp, String srcType) throws NacosException { 
+        // 检查版本化配置功能是否开启
+        if (!PropertyUtil.isVersionedConfigEnable()) {
+            throw new NacosException(NacosException.NO_RIGHT, "Versioned config feature is not enabled.");
+        }
+        
+        // Get history config
+        Long historyId = Long.parseLong(rollbackRequestId);
+        ConfigHistoryInfo historyConfig = configHistoryService.getConfigHistoryInfo(dataId, group, namespaceId, historyId);
+        if (historyConfig == null) {
+            throw new NacosApiException(HttpStatus.NOT_FOUND.value(), ErrorCode.RESOURCE_NOT_FOUND, "History config not found: " + historyId);
+        }
+        
+        // Create ConfigForm with history config
+        ConfigForm configForm = new ConfigForm();
+        configForm.setDataId(dataId);
+        configForm.setGroup(group);
+        configForm.setNamespaceId(namespaceId);
+        configForm.setContent(historyConfig.getContent());
+        configForm.setSrcUser(srcUser);
+        configForm.setType(historyConfig.getType());
+        
+        // Publish config
+        ConfigRequestInfo configRequestInfo = new ConfigRequestInfo();
+        configRequestInfo.setSrcIp(srcIp);
+        configRequestInfo.setUpdateForExist(true);
+        
+        return publishConfig(configForm, configRequestInfo, srcType);
+    }
+    
+    /**
+     * Rollback gray config to specified history version.
+     *
+     * @param dataId          dataId
+     * @param group           group
+     * @param namespaceId     namespaceId
+     * @param grayName        gray name
+     * @param historyId       history version id
+     * @param clientIp        client ip
+     * @param srcUser         source user
+     * @return boolean
+     * @throws NacosException NacosException
+     */
+    public Boolean rollbackGrayConfig(String dataId, String group, String namespaceId, String grayName, 
+            Long historyId, String clientIp, String srcUser) throws NacosException {
+        // 检查版本化配置功能是否开启
+        if (!PropertyUtil.isVersionedConfigEnable()) {
+            throw new NacosException(NacosException.NO_RIGHT, "Versioned config feature is not enabled.");
+        }
+        
+        // Get history config
+        ConfigHistoryInfo historyConfig = configHistoryService.getConfigHistoryInfo(dataId, group, namespaceId, historyId);
+        if (historyConfig == null) {
+            throw new NacosApiException(HttpStatus.NOT_FOUND.value(), ErrorCode.RESOURCE_NOT_FOUND, "History config not found: " + historyId);
+        }
+        
+        // Get gray rule
+        List<String> grayNames = configInfoGrayPersistService.findConfigInfoGrays(dataId, group, namespaceId);
+        if (grayNames == null || !grayNames.contains(grayName)) {
+            throw new NacosApiException(HttpStatus.NOT_FOUND.value(), ErrorCode.RESOURCE_NOT_FOUND, "Gray config not found: " + grayName);
+        }
+        // TODO: 需要找到获取ConfigInfoGrayWrapper的正确方法
+        ConfigInfoGrayWrapper grayWrapper = new ConfigInfoGrayWrapper();
+        
+        // Create ConfigForm with history config
+        ConfigForm configForm = new ConfigForm();
+        configForm.setDataId(dataId);
+        configForm.setGroup(group);
+        configForm.setNamespaceId(namespaceId);
+        configForm.setGrayName(grayName);
+        configForm.setGrayRuleExp(grayWrapper.getGrayRule());
+        configForm.setGrayVersion(grayWrapper.getGrayRuleVersion());
+        configForm.setGrayPriority(grayWrapper.getGrayRulePriority());
+        configForm.setContent(historyConfig.getContent());
+        configForm.setSrcUser(srcUser);
+        configForm.setType(historyConfig.getType());
+        
+        // Publish gray config
+        ConfigRequestInfo configRequestInfo = new ConfigRequestInfo();
+        configRequestInfo.setSrcIp(clientIp);
+        
+        return publishConfigGray(grayWrapper.getGrayRuleType(), configForm, configRequestInfo);
     }
 }

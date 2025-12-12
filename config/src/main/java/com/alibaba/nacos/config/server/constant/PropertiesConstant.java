@@ -69,4 +69,14 @@ public class PropertiesConstant {
     
     public static final String NAMESPACE_COMPATIBLE_MODE = "nacos.config.namespace.compatible.mode";
     
+    /**
+     * Whether to enable gray release feature.
+     */
+    public static final String GRAY_RELEASE_ENABLE = "nacos.config.gray.release.enable";
+    
+    /**
+     * Whether to enable versioned configuration feature.
+     */
+    public static final String VERSIONED_CONFIG_ENABLE = "nacos.config.versioned.enable";
+    
 }

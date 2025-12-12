@@ -16,12 +16,6 @@
 
 package com.alibaba.nacos.config.server.utils;
 
-import com.alibaba.nacos.config.server.constant.PropertiesConstant;
-import com.alibaba.nacos.sys.env.EnvUtil;
-import org.slf4j.Logger;
-import org.springframework.context.ApplicationContextInitializer;
-import org.springframework.context.ConfigurableApplicationContext;
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
@@ -29,7 +23,13 @@ import java.io.IOException;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.slf4j.Logger;
+import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.ConfigurableApplicationContext;
+
+import com.alibaba.nacos.config.server.constant.PropertiesConstant;
 import static com.alibaba.nacos.config.server.utils.LogUtil.FATAL_LOG;
+import com.alibaba.nacos.sys.env.EnvUtil;
 
 /**
  * Properties util.
@@ -59,6 +59,16 @@ public class PropertyUtil implements ApplicationContextInitializer<ConfigurableA
      * gray compatible model.
      */
     private static boolean grayCompatibleModel = true;
+    
+    /**
+     * Whether to enable gray release feature.
+     */
+    private static boolean grayReleaseEnable = false;
+    
+    /**
+     * Whether to enable versioned configuration feature.
+     */
+    private static boolean versionedConfigEnable = false;
     
     public static final ThreadLocal<Boolean> GRAY_MIGRATE_FLAG = ThreadLocal.withInitial(() -> false);
     
@@ -255,6 +265,22 @@ public class PropertyUtil implements ApplicationContextInitializer<ConfigurableA
         PropertyUtil.grayCompatibleModel = grayCompatibleModel;
     }
     
+    public static boolean isGrayReleaseEnable() {
+        return grayReleaseEnable;
+    }
+    
+    public static void setGrayReleaseEnable(boolean grayReleaseEnable) {
+        PropertyUtil.grayReleaseEnable = grayReleaseEnable;
+    }
+    
+    public static boolean isVersionedConfigEnable() {
+        return versionedConfigEnable;
+    }
+    
+    public static void setVersionedConfigEnable(boolean versionedConfigEnable) {
+        PropertyUtil.versionedConfigEnable = versionedConfigEnable;
+    }
+    
     public static int getDefaultMaxAggrSize() {
         return defaultMaxAggrSize;
     }
@@ -328,6 +354,8 @@ public class PropertyUtil implements ApplicationContextInitializer<ConfigurableA
             setDumpChangeWorkerInterval(
                     getLong(PropertiesConstant.DUMP_CHANGE_WORKER_INTERVAL, dumpChangeWorkerInterval));
             setGrayCompatibleModel(getBoolean(PropertiesConstant.GRAY_CAPATIBEL_MODEL, grayCompatibleModel));
+            setGrayReleaseEnable(getBoolean(PropertiesConstant.GRAY_RELEASE_ENABLE, grayReleaseEnable));
+            setVersionedConfigEnable(getBoolean(PropertiesConstant.VERSIONED_CONFIG_ENABLE, versionedConfigEnable));
             
         } catch (Exception e) {
             LOGGER.error("read application.properties failed", e);
