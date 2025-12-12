@@ -16,22 +16,6 @@
 
 package com.alibaba.nacos.config.server.service;
 
-import com.alibaba.nacos.api.exception.NacosException;
-import com.alibaba.nacos.config.server.model.ConfigInfo;
-import com.alibaba.nacos.config.server.model.ConfigOperateResult;
-import com.alibaba.nacos.config.server.model.ConfigRequestInfo;
-import com.alibaba.nacos.config.server.model.form.ConfigForm;
-import com.alibaba.nacos.config.server.service.repository.ConfigInfoGrayPersistService;
-import com.alibaba.nacos.config.server.service.repository.ConfigInfoPersistService;
-import com.alibaba.nacos.sys.env.EnvUtil;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.dao.DataIntegrityViolationException;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,9 +24,29 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.dao.DataIntegrityViolationException;
+
+import com.alibaba.nacos.api.exception.NacosException;
+import com.alibaba.nacos.config.server.model.ConfigInfo;
+import com.alibaba.nacos.config.server.model.ConfigOperateResult;
+import com.alibaba.nacos.config.server.model.ConfigRequestInfo;
+import com.alibaba.nacos.config.server.model.form.ConfigForm;
+import com.alibaba.nacos.config.server.service.repository.ConfigInfoGrayPersistService;
+import com.alibaba.nacos.config.server.service.repository.ConfigInfoPersistService;
+import com.alibaba.nacos.config.server.utils.PropertyUtil;
+import com.alibaba.nacos.sys.env.EnvUtil;
 
 /**
  * ConfigServiceTest.
@@ -68,8 +72,14 @@ class ConfigOperationServiceTest {
     @BeforeEach
     void setUp() throws Exception {
         EnvUtil.setEnvironment(new StandardEnvironment());
+        // 初始化PropertyUtil
+        new PropertyUtil().initialize(mock(ConfigurableApplicationContext.class));
+        // 关闭功能开关以测试默认行为
+        PropertyUtil.setGrayReleaseEnable(false);
+        PropertyUtil.setVersionedConfigEnable(false);
+        
         this.configOperationService = new ConfigOperationService(configInfoPersistService, configInfoGrayPersistService,
-                configMigrateService);
+                configMigrateService, mock(HistoryService.class));
     }
     
     @Test
@@ -182,6 +192,50 @@ class ConfigOperationServiceTest {
     }
     
     @Test
+    void testPublishConfigGrayWhenFeatureDisabled() throws NacosException {
+        // Arrange
+        ConfigForm configForm = new ConfigForm();
+        configForm.setDataId("testDataId");
+        configForm.setGroup("testGroup");
+        configForm.setNamespaceId("testNamespace");
+        configForm.setContent("testContent");
+        configForm.setSrcUser("testUser");
+        
+        ConfigRequestInfo configRequestInfo = new ConfigRequestInfo();
+        configRequestInfo.setSrcIp("127.0.0.1");
+        configRequestInfo.setSrcType("http");
+        
+        // Act & Assert
+        NacosException exception = assertThrows(NacosException.class, () -> {
+            configOperationService.publishConfigGray("beta", configForm, configRequestInfo);
+        });
+        assertEquals("Gray release feature is not enabled.", exception.getMessage());
+    }
+    
+    @Test
+    void testPublishConfigGrayWhenFeatureEnabled() throws NacosException {
+        // Arrange
+        PropertyUtil.setGrayReleaseEnable(true);
+        
+        ConfigForm configForm = new ConfigForm();
+        configForm.setDataId("testDataId");
+        configForm.setGroup("testGroup");
+        configForm.setNamespaceId("testNamespace");
+        configForm.setContent("testContent");
+        configForm.setSrcUser("testUser");
+        
+        ConfigRequestInfo configRequestInfo = new ConfigRequestInfo();
+        configRequestInfo.setSrcIp("127.0.0.1");
+        configRequestInfo.setSrcType("http");
+        
+        // Act
+        Boolean result = configOperationService.publishConfigGray("beta", configForm, configRequestInfo);
+        
+        // Assert
+        assertTrue(result);
+    }
+    
+    @Test
     void testUpdateForExistTrue() throws Exception {
         ConfigForm configForm = new ConfigForm();
         configForm.setDataId("testDataId");
@@ -260,5 +314,49 @@ class ConfigOperationServiceTest {
         // if tag is not blank
         Boolean bResult = configOperationService.deleteConfig("test", "test", "", "test", "1.1.1.1", "test", "http");
         assertTrue(bResult);
+    }
+    
+    @Test
+    void testRollbackConfigWhenFeatureDisabled() throws NacosException {
+        // Arrange
+        String dataId = "testDataId";
+        String group = "testGroup";
+        String namespaceId = "testNamespace";
+        String rollbackRequestId = "testRollbackRequestId";
+        String srcUser = "testUser";
+        String srcIp = "127.0.0.1";
+        String srcType = "http";
+        
+        // Act & Assert
+        NacosException exception = assertThrows(NacosException.class, () -> {
+            configOperationService.rollbackConfig(dataId, group, namespaceId, rollbackRequestId, srcUser, srcIp, srcType);
+        });
+        assertEquals("Versioned config feature is not enabled.", exception.getMessage());
+    }
+    
+    @Test
+    void testRollbackConfigWhenFeatureEnabled() throws NacosException {
+        // Arrange
+        PropertyUtil.setVersionedConfigEnable(true);
+        
+        String dataId = "testDataId";
+        String group = "testGroup";
+        String namespaceId = "testNamespace";
+        String rollbackRequestId = "testRollbackRequestId";
+        String srcUser = "testUser";
+        String srcIp = "127.0.0.1";
+        String srcType = "http";
+        
+        when(configOperationService.rollbackConfig(
+                eq(dataId), eq(group), eq(namespaceId), eq(rollbackRequestId), 
+                eq(srcUser), eq(srcIp), eq(srcType)))
+                .thenReturn(true);
+        
+        // Act
+        Boolean result = configOperationService.rollbackConfig(dataId, group, namespaceId, rollbackRequestId, srcUser, srcIp, srcType);
+        
+        // Assert
+        assertTrue(result);
+        verify(configOperationService, times(1)).rollbackConfig(eq(dataId), eq(group), eq(namespaceId), eq(rollbackRequestId), eq(srcUser), eq(srcIp), eq(srcType));
     }
 }

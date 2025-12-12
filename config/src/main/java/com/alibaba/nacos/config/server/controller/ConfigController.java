@@ -16,8 +16,40 @@
 
 package com.alibaba.nacos.config.server.controller;
 
+import static com.alibaba.nacos.config.server.utils.RequestUtil.getRemoteIp;
+
+import java.io.IOException;
+import java.net.URLDecoder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.BeanUtils;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.CollectionUtils;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
 import com.alibaba.nacos.api.config.ConfigType;
+import com.alibaba.nacos.api.config.model.SameConfigPolicy;
 import com.alibaba.nacos.api.exception.NacosException;
+import com.alibaba.nacos.api.model.Page;
 import com.alibaba.nacos.auth.annotation.Secured;
 import com.alibaba.nacos.common.model.RestResult;
 import com.alibaba.nacos.common.model.RestResultUtils;
@@ -39,7 +71,6 @@ import com.alibaba.nacos.config.server.model.ConfigListenState;
 import com.alibaba.nacos.config.server.model.ConfigMetadata;
 import com.alibaba.nacos.config.server.model.ConfigRequestInfo;
 import com.alibaba.nacos.config.server.model.GroupkeyListenserStatus;
-import com.alibaba.nacos.api.config.model.SameConfigPolicy;
 import com.alibaba.nacos.config.server.model.SampleResult;
 import com.alibaba.nacos.config.server.model.form.ConfigForm;
 import com.alibaba.nacos.config.server.model.gray.BetaGrayRule;
@@ -56,6 +87,7 @@ import com.alibaba.nacos.config.server.service.repository.ConfigInfoPersistServi
 import com.alibaba.nacos.config.server.utils.GroupKey;
 import com.alibaba.nacos.config.server.utils.MD5Util;
 import com.alibaba.nacos.config.server.utils.ParamUtils;
+import com.alibaba.nacos.config.server.utils.PropertyUtil;
 import com.alibaba.nacos.config.server.utils.RequestUtil;
 import com.alibaba.nacos.config.server.utils.YamlParserUtil;
 import com.alibaba.nacos.config.server.utils.ZipUtils;
@@ -63,43 +95,14 @@ import com.alibaba.nacos.core.control.TpsControl;
 import com.alibaba.nacos.core.controller.compatibility.Compatibility;
 import com.alibaba.nacos.core.namespace.repository.NamespacePersistService;
 import com.alibaba.nacos.core.paramcheck.ExtractorManager;
-import com.alibaba.nacos.api.model.Page;
 import com.alibaba.nacos.plugin.auth.constant.ActionTypes;
 import com.alibaba.nacos.plugin.auth.constant.ApiType;
 import com.alibaba.nacos.plugin.auth.constant.SignType;
 import com.alibaba.nacos.plugin.encryption.handler.EncryptionHandler;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.BeanUtils;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.util.CollectionUtils;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.net.URLDecoder;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
-
-import static com.alibaba.nacos.config.server.utils.RequestUtil.getRemoteIp;
 
 /**
  * Special controller for soft load client to publish data.
@@ -299,17 +302,80 @@ public class ConfigController {
     public Boolean deleteConfig(HttpServletRequest request, HttpServletResponse response,
             @RequestParam("dataId") String dataId, @RequestParam("group") String group,
             @RequestParam(value = "tenant", required = false, defaultValue = StringUtils.EMPTY) String tenant,
-            @RequestParam(value = "tag", required = false) String tag) throws NacosException {
+            @RequestParam(value = "grayName", required = false) String grayName,
+            @RequestParam(value = "src_user", required = false) String srcUser) throws NacosException {
         // check tenant
-        tenant = NamespaceUtil.processNamespaceParameter(tenant);
         ParamUtils.checkTenant(tenant);
-        ParamUtils.checkParam(dataId, group, "datumId", "rm");
-        ParamUtils.checkParam(tag);
+        tenant = NamespaceUtil.processNamespaceParameter(tenant);
+        ParamUtils.checkParam(dataId, group, "datumId", "content");
         
+        String finalSrcUser = StringUtils.isBlank(srcUser) ? RequestUtil.getSrcUserName(request) : srcUser;
         String clientIp = RequestUtil.getRemoteIp(request);
-        String srcUser = RequestUtil.getSrcUserName(request);
         
-        return configOperationService.deleteConfig(dataId, group, tenant, tag, clientIp, srcUser, Constants.HTTP);
+        return configOperationService.deleteConfig(dataId, group, tenant, grayName, clientIp, finalSrcUser, Constants.HTTP);
+    }
+    
+    /**
+     * Rollback config to specified history version.
+     *
+     * @throws NacosException NacosException.
+     */
+    @PostMapping("/rollback")
+    @TpsControl(pointName = "ConfigRollback")
+    @Secured(action = ActionTypes.WRITE, signType = SignType.CONFIG)
+    @Compatibility(apiType = ApiType.OPEN_API, alternatives = "POST ${contextPath:nacos}/v3/admin/cs/config/rollback")
+    public Boolean rollbackConfig(HttpServletRequest request, HttpServletResponse response,
+            @RequestParam("dataId") String dataId, @RequestParam("group") String group,
+            @RequestParam(value = "tenant", required = false, defaultValue = StringUtils.EMPTY) String tenant,
+            @RequestParam("historyId") Long historyId,
+            @RequestParam(value = "src_user", required = false) String srcUser) throws NacosException {
+        // 检查版本化配置功能是否开启
+        if (!PropertyUtil.isVersionedConfigEnable()) {
+            response.setStatus(HttpStatus.FORBIDDEN.value());
+            return false;
+        }
+        
+        // check tenant
+        ParamUtils.checkTenant(tenant);
+        tenant = NamespaceUtil.processNamespaceParameter(tenant);
+        ParamUtils.checkParam(dataId, group, "datumId", "content");
+        
+        String finalSrcUser = StringUtils.isBlank(srcUser) ? RequestUtil.getSrcUserName(request) : srcUser;
+        String clientIp = RequestUtil.getRemoteIp(request);
+        
+        return configOperationService.rollbackConfig(dataId, group, tenant, historyId.toString(), finalSrcUser, clientIp, "http");
+    }
+    
+    /**
+     * Rollback gray config to specified history version.
+     *
+     * @throws NacosException NacosException.
+     */
+    @PostMapping("/gray/rollback")
+    @TpsControl(pointName = "ConfigRollback")
+    @Secured(action = ActionTypes.WRITE, signType = SignType.CONFIG)
+    @Compatibility(apiType = ApiType.OPEN_API, alternatives = "POST ${contextPath:nacos}/v3/admin/cs/config/gray/rollback")
+    public Boolean rollbackGrayConfig(HttpServletRequest request, HttpServletResponse response,
+            @RequestParam("dataId") String dataId, @RequestParam("group") String group,
+            @RequestParam(value = "tenant", required = false, defaultValue = StringUtils.EMPTY) String tenant,
+            @RequestParam("grayName") String grayName,
+            @RequestParam("historyId") Long historyId,
+            @RequestParam(value = "srcUser", required = false, defaultValue = StringUtils.EMPTY) String srcUser) throws IOException, ServletException, NacosException {
+        // 检查灰度发布功能是否开启
+        if (!PropertyUtil.isGrayReleaseEnable()) {
+            response.setStatus(HttpStatus.FORBIDDEN.value());
+            return false;
+        }
+        
+        // check tenant
+        ParamUtils.checkTenant(tenant);
+        tenant = NamespaceUtil.processNamespaceParameter(tenant);
+        ParamUtils.checkParam(dataId, group, "datumId", "content");
+        
+        String finalSrcUser = StringUtils.isBlank(srcUser) ? RequestUtil.getSrcUserName(request) : srcUser;
+        String clientIp = RequestUtil.getRemoteIp(request);
+        
+        return configOperationService.rollbackGrayConfig(dataId, group, tenant, grayName, historyId, clientIp, finalSrcUser);
     }
     
     /**

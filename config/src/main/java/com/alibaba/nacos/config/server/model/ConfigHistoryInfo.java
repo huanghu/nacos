@@ -16,12 +16,12 @@
 
 package com.alibaba.nacos.config.server.model;
 
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
-
 import java.io.Serializable;
 import java.sql.Timestamp;
 import java.util.Objects;
+
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 
 /**
  * ConfigHistoryInfo.
@@ -59,6 +59,8 @@ public class ConfigHistoryInfo implements Serializable {
     private String opType;
     
     private String publishType;
+    
+    private String type;
     
     private String grayName;
     
@@ -180,6 +182,14 @@ public class ConfigHistoryInfo implements Serializable {
     
     public void setGrayName(String grayName) {
         this.grayName = grayName;
+    }
+    
+    public String getType() {
+        return type;
+    }
+    
+    public void setType(String type) {
+        this.type = type;
     }
     
     public String getAppName() {

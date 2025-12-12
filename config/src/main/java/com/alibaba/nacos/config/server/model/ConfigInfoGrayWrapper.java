@@ -48,6 +48,22 @@ public class ConfigInfoGrayWrapper extends ConfigInfo  {
         return grayName;
     }
     
+    public String getGrayRuleType() {
+        // 这里需要根据grayRule的内容判断灰度规则类型
+        // 暂时返回默认值
+        return "composite";
+    }
+    
+    public int getGrayRulePriority() {
+        // 暂时返回默认优先级
+        return 100;
+    }
+    
+    public String getGrayRuleVersion() {
+        // 暂时返回默认版本
+        return "1.0.0";
+    }
+    
     public void setGrayName(String grayName) {
         this.grayName = grayName;
     }
