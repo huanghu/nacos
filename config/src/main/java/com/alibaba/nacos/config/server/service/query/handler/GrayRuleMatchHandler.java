@@ -23,6 +23,8 @@ import com.alibaba.nacos.config.server.service.query.model.ConfigQueryChainReque
 import com.alibaba.nacos.config.server.service.query.model.ConfigQueryChainResponse;
 
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * GrayRuleMatchHandler. This class represents a gray rule handler in the configuration query processing chain. It
@@ -45,8 +47,18 @@ public class GrayRuleMatchHandler extends AbstractConfigQueryHandler {
         CacheItem cacheItem = ConfigChainEntryHandler.getThreadLocalCacheItem();
         ConfigCacheGray matchedGray = null;
         if (cacheItem.getSortConfigGrays() != null && !cacheItem.getSortConfigGrays().isEmpty()) {
+            // Create a copy of appLabels and add tag, tenant, namespace, and clientId from request
+            Map<String, String> labels = new HashMap<>();
+            if (request.getAppLabels() != null) {
+                labels.putAll(request.getAppLabels());
+            }
+            labels.put("tag", request.getTag());
+            labels.put("tenant", request.getTenant());
+            labels.put("namespace", request.getTenant()); // In Nacos, tenant is same as namespace
+            labels.put("clientId", request.getClientId());
+            
             for (ConfigCacheGray configCacheGray : cacheItem.getSortConfigGrays()) {
-                if (configCacheGray.match(request.getAppLabels())) {
+                if (configCacheGray.match(labels)) {
                     matchedGray = configCacheGray;
                     break;
                 }

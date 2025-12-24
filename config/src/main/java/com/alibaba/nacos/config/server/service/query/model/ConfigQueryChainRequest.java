@@ -36,6 +36,8 @@ public class ConfigQueryChainRequest {
     
     private Map<String, String> appLabels;
     
+    private String clientId;
+    
     public String getDataId() {
         return dataId;
     }
@@ -76,6 +78,14 @@ public class ConfigQueryChainRequest {
         this.appLabels = appLabels;
     }
     
+    public String getClientId() {
+        return clientId;
+    }
+    
+    public void setClientId(String clientId) {
+        this.clientId = clientId;
+    }
+    
     /**
      * buildConfigQueryChainRequest.
      *
@@ -105,11 +115,12 @@ public class ConfigQueryChainRequest {
                 && Objects.equals(group, that.group)
                 && Objects.equals(tenant, that.tenant)
                 && Objects.equals(tag, that.tag)
-                && Objects.equals(appLabels, that.appLabels);
+                && Objects.equals(appLabels, that.appLabels)
+                && Objects.equals(clientId, that.clientId);
     }
     
     @Override
     public int hashCode() {
-        return Objects.hash(dataId, group, tenant, tag, appLabels);
+        return Objects.hash(dataId, group, tenant, tag, appLabels, clientId);
     }
 }

@@ -38,6 +38,7 @@ import com.alibaba.nacos.config.server.model.ConfigRequestInfo;
 import com.alibaba.nacos.config.server.model.form.ConfigForm;
 import com.alibaba.nacos.config.server.model.gray.BetaGrayRule;
 import com.alibaba.nacos.config.server.model.gray.ConfigGrayPersistInfo;
+import com.alibaba.nacos.config.server.model.gray.FilterGrayRule;
 import com.alibaba.nacos.config.server.model.gray.GrayRule;
 import com.alibaba.nacos.config.server.model.gray.GrayRuleManager;
 import com.alibaba.nacos.config.server.model.gray.TagGrayRule;
@@ -217,6 +218,39 @@ public class ConfigMigrateService {
         } else {
             configInfoBetaPersistService.insertOrUpdateBeta(configInfo, configRequestInfo.getBetaIps(),
                     configRequestInfo.getSrcIp(), configForm.getSrcUser());
+        }
+    }
+    
+    /**
+     * handle filter gray.
+     *
+     * @param configForm        configForm.
+     * @param configInfo        configInfo.
+     * @param configRequestInfo configRequestInfo.
+     * @throws NacosApiException NacosApiException.
+     */
+    public void persistFilter(ConfigForm configForm, ConfigInfo configInfo, ConfigRequestInfo configRequestInfo)
+            throws NacosApiException {
+        // Filter gray does not need to persist to old tables, only need to persist to gray table
+        // So no need to check PropertyUtil.isGrayCompatibleModel() or oldTableVersion
+        // Directly persist to gray table
+        ConfigGrayPersistInfo localConfigGrayPersistInfo = new ConfigGrayPersistInfo(FilterGrayRule.TYPE_FILTER,
+                FilterGrayRule.VERSION, configForm.getGrayRuleExp(), FilterGrayRule.PRIORITY);
+        if (StringUtils.isNotBlank(configRequestInfo.getCasMd5())) {
+            ConfigOperateResult configOperateResult = configInfoGrayPersistService.insertOrUpdateGrayCas(configInfo,
+                    configForm.getGrayName(), GrayRuleManager.serializeConfigGrayPersistInfo(localConfigGrayPersistInfo),
+                    configRequestInfo.getSrcIp(), configForm.getSrcUser());
+            if (!configOperateResult.isSuccess()) {
+                LOGGER.warn(
+                        "[cas-publish-filter-config-fail] srcIp = {}, dataId= {}, casMd5 = {}, msg = server md5 may have changed.",
+                        configRequestInfo.getSrcIp(), configForm.getDataId(), configRequestInfo.getCasMd5());
+                throw new NacosApiException(HttpStatus.INTERNAL_SERVER_ERROR.value(), ErrorCode.RESOURCE_CONFLICT,
+                        "Cas publish filter config fail, server md5 may have changed.");
+            }
+        } else {
+            configInfoGrayPersistService.insertOrUpdateGray(configInfo, configForm.getGrayName(),
+                    GrayRuleManager.serializeConfigGrayPersistInfo(localConfigGrayPersistInfo), configRequestInfo.getSrcIp(),
+                    configForm.getSrcUser());
         }
     }
     
