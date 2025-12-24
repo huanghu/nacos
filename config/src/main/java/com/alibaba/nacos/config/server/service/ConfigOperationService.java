@@ -31,6 +31,7 @@ import com.alibaba.nacos.config.server.model.event.IstioConfigChangeEvent;
 import com.alibaba.nacos.config.server.model.form.ConfigForm;
 import com.alibaba.nacos.config.server.model.gray.BetaGrayRule;
 import com.alibaba.nacos.config.server.model.gray.ConfigGrayPersistInfo;
+import com.alibaba.nacos.config.server.model.gray.FilterGrayRule;
 import com.alibaba.nacos.config.server.model.gray.GrayRule;
 import com.alibaba.nacos.config.server.model.gray.GrayRuleManager;
 import com.alibaba.nacos.config.server.model.gray.TagGrayRule;
@@ -119,6 +120,16 @@ public class ConfigOperationService {
             configMigrateService.persistTagv1(configForm, configInfo, configRequestInfo);
             configMigrateService.publishConfigGrayMigrate(TagGrayRule.TYPE_TAG, configForm, configRequestInfo);
             publishConfigGray(TagGrayRule.TYPE_TAG, configForm, configRequestInfo);
+            return Boolean.TRUE;
+        }
+        // Filter publish
+        if (StringUtils.isNotBlank(configForm.getGrayRuleExp()) && FilterGrayRule.TYPE_FILTER.equals(configForm.getGrayVersion())) {
+            configForm.setGrayName(FilterGrayRule.TYPE_FILTER + "_" + System.currentTimeMillis());
+            configForm.setGrayVersion(FilterGrayRule.VERSION);
+            configForm.setGrayPriority(FilterGrayRule.PRIORITY);
+            configMigrateService.persistFilter(configForm, configInfo, configRequestInfo);
+            configMigrateService.publishConfigGrayMigrate(FilterGrayRule.TYPE_FILTER, configForm, configRequestInfo);
+            publishConfigGray(FilterGrayRule.TYPE_FILTER, configForm, configRequestInfo);
             return Boolean.TRUE;
         }
         

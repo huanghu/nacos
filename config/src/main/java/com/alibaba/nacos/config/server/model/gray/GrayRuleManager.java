@@ -40,6 +40,8 @@ public class GrayRuleManager {
         for (GrayRule grayRule : grayRuleCollection) {
             GRAY_RULE_MAP.put(grayRule.getType() + SPLIT + grayRule.getVersion(), grayRule.getClass());
         }
+        // Add FilterGrayRule to the map
+        GRAY_RULE_MAP.put(FilterGrayRule.TYPE_FILTER + SPLIT + FilterGrayRule.VERSION, FilterGrayRule.class);
     }
     
     /**

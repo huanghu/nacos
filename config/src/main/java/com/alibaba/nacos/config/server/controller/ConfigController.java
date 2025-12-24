@@ -170,6 +170,8 @@ public class ConfigController {
             @RequestParam(value = "effect", required = false) String effect,
             @RequestParam(value = "type", required = false) String type,
             @RequestParam(value = "schema", required = false) String schema,
+            @RequestParam(value = "grayRuleExp", required = false) String grayRuleExp,
+            @RequestParam(value = "grayVersion", required = false) String grayVersion,
             @RequestParam(required = false) String encryptedDataKey) throws NacosException {
         
         String encryptedDataKeyFinal = null;
@@ -202,6 +204,8 @@ public class ConfigController {
         configForm.setEffect(effect);
         configForm.setType(type);
         configForm.setSchema(schema);
+        configForm.setGrayRuleExp(grayRuleExp);
+        configForm.setGrayVersion(grayVersion);
         if (StringUtils.isBlank(srcUser)) {
             configForm.setSrcUser(RequestUtil.getSrcUserName(request));
         }
